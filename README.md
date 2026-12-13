@@ -2,6 +2,11 @@
 
 An interactive, fast SSH connection manager for Bash and Zsh powered by `fzf`. It parses your `~/.ssh/config`, checks host availability in parallel, and **live-updates the online status every 5 seconds** while you search.
 
+---
+## Example Output
+![ssh Menu Screenshot](docs/sshm.png)
+---
+
 ## Features
 - **Live Status Updates:** Automatically refreshes host availability every 5 seconds in the background without interrupting your search.
 - **Fast & Parallel:** Resolves real hostnames and custom ports via `ssh -G` and checks them concurrently.
