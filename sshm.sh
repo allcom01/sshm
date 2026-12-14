@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 
 sshm() {
-    # 0. Check required tools
+    # 0. Check required tools (only fzf, curl, and standard POSIX/GNU tools)
     local missing_tools=()
-    for cmd in rg fzf nc curl ssh awk; do
+    for cmd in fzf curl ssh awk grep timeout; do
         if ! command -v "$cmd" >/dev/null 2>&1; then
             missing_tools+=("$cmd")
         fi
@@ -11,7 +11,7 @@ sshm() {
 
     if [ ${#missing_tools[@]} -gt 0 ]; then
         echo "Error: Missing required tools: ${missing_tools[*]}" >&2
-        echo "Please install them first (e.g., ripgrep, fzf, netcat, curl)." >&2
+        echo "Please install them first (e.g., fzf, curl)." >&2
         return 1
     fi
 
@@ -41,14 +41,21 @@ sshm() {
     }
     trap _sshm_cleanup EXIT INT TERM
 
-    # 1. Fetch all or filtered hosts from ~/.ssh/config
+    # 1. Fetch all or filtered hosts from ~/.ssh/config using standard awk & grep
     local filter="${1:-}"
     local hosts
 
+    hosts=$(awk '
+        BEGIN { IGNORECASE = 1 }
+        /^[[:space:]]*Host[[:space:]]+/ {
+            for (i = 2; i <= NF; i++) {
+                if ($i !~ /[*?]/) print $i
+            }
+        }
+    ' "$HOME/.ssh/config" | sort -u)
+
     if [ -n "$filter" ]; then
-        hosts=$(rg -i "^Host\s" ~/.ssh/config | awk '{for(i=2;i<=NF;i++) print $i}' | grep -v '[*?]' | rg -i "$filter" | sort -u)
-    else
-        hosts=$(rg -i "^Host\s" ~/.ssh/config | awk '{for(i=2;i<=NF;i++) print $i}' | grep -v '[*?]' | sort -u)
+        hosts=$(printf "%s\n" "$hosts" | grep -i -- "$filter")
     fi
 
     if [ -z "$hosts" ]; then
@@ -56,12 +63,12 @@ sshm() {
         return 1
     fi
 
-    # 2. Create helper script for parallel port checks
+    # 2. Create helper script for parallel port checks via Bash /dev/tcp
     tmp_dir=$(mktemp -d)
     local check_script="$tmp_dir/check.sh"
     local hosts_file="$tmp_dir/hosts.txt"
 
-    echo "$hosts" > "$hosts_file"
+    printf "%s\n" "$hosts" > "$hosts_file"
 
     cat << 'EOF' > "$check_script"
 #!/usr/bin/env bash
@@ -75,7 +82,7 @@ while read -r host; do
         : "${real_target:=$host}"
         : "${real_port:=22}"
 
-        if nc -z -w 1 "$real_target" "$real_port" >/dev/null 2>&1; then
+        if timeout 1 bash -c "</dev/tcp/$real_target/$real_port" >/dev/null 2>&1; then
             printf "\033[32m%-10s\033[0m %s\n" "Online" "$host"
         else
             printf "\033[31m%-10s\033[0m %s\n" "Offline" "$host"
